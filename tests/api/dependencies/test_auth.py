@@ -1,7 +1,7 @@
 from httpx import AsyncClient
 import pytest
 
-PROTECTED_ENDPOINT = f"/api/v1/user/profile"
+PROTECTED_ENDPOINT = f"/api/v1/users/profile"
 
 async def test_with_valid_token(client: AsyncClient, auth_headers):
     response = await client.get(PROTECTED_ENDPOINT, headers=auth_headers)
