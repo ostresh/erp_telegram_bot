@@ -4,7 +4,7 @@ from app.interfaces.api.dependencies.auth import CurrentIdentity, get_current_id
 
 from .schemas import UserProfileResponse
 
-router = APIRouter(tags=['user'])
+router = APIRouter(tags=['users'])
 
 @router.get(
     '/profile',

@@ -4,7 +4,7 @@ from app.interfaces.api.common.schemas.router_config import RouterConfig
 
 SYSTEM_ROUTERS = [
     RouterConfig(router=health_router, prefix="/health", tags=["health"]),
-    RouterConfig(router=user_router, prefix="/user", tags=["user"])
+    RouterConfig(router=user_router, prefix="/users", tags=["users"])
 ]
 
 __all__ = [
