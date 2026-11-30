@@ -34,7 +34,7 @@ def auth_headers():
 
 
 @pytest.fixture()
-def mock_redis():
+def mock_redis(monkeypatch):
     """
     Фикстура для подмены зависимости get_redis на фейковый клиент.
     
@@ -45,7 +45,12 @@ def mock_redis():
     """
     
     fake_redis = AsyncMock()
-    
+    fake_redis.eval.return_value = 1
+    fake_redis.ping.return_value = True
+    monkeypatch.setattr(
+        "app.interfaces.api.dependencies.redis._redis_client",
+        fake_redis,
+    )
     return fake_redis
 
 @pytest.fixture()
@@ -85,3 +90,41 @@ def override_infra(mock_redis, mock_uow):
     yield
     app.dependency_overrides.pop(get_redis, None)
     app.dependency_overrides.pop(get_uow, None)
+    
+@pytest.fixture
+def api_config_override(monkeypatch):
+    """
+    Фикстура для подмены api_config
+    
+    Использование:
+        async def test_something(client, api_config_override):
+            # Создаем конфиг с нужными параметрами
+            config = api_config_override(
+                RATE_LIMIT_ENABLED=True,
+                RATE_LIMIT_IP_LIMIT=10
+            )
+    """
+    
+    def _override(**kwargs):
+        """Создам конфиг с переопределенными параметрами"""
+        from app.interfaces.api.config import load_api_config
+        new_config = load_api_config(**kwargs)
+        
+        monkeypatch.setattr(
+            "app.interfaces.api.middleware.rate_limiting.middleware.api_config",
+            new_config
+        )
+        
+        return new_config
+    
+    return _override
+
+@pytest.fixture
+def rate_limit_enabled(api_config_override):
+    """Фикстура с включенным rate limiting"""
+    return api_config_override(RATE_LIMIT_ENABLED=True)
+
+@pytest.fixture
+def rate_limit_disabled(api_config_override):
+    """Фикстура с выключенным rate limiting"""
+    return api_config_override(RATE_LIMIT_ENABLED=False)  
