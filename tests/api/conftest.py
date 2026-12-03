@@ -58,30 +58,37 @@ def mock_uow():
     """
     Фикстура для подмены зависимости get_uow на фейковый UnitOfWork.
     
+    Поддерживает:
+    - execute_side_effect: для симуляции ошибок БД
+    - execute_return_value: для возврата успешных данных (SELECT)
+    
     Использование:
-        def test_something(client, mock_uow):
-            response = await client.get("/ready")
+    
+    def test_success(client, mock_uow):
+        mock_uow.execute_return_value = fake_result
+        response = await client.get("/games")
+    
+    def test_error(client, mock_uow):
+        mock_uow.execute_side_effect = SQLAlchemyError("fail")
+        response = await client.get("/games")
     """
     from contextlib import asynccontextmanager
     
     class FakeUnitOfWork:
         def __init__(self):
             self.execute_side_effect = None
+            self.execute_return_value = None
             
         @asynccontextmanager
         async def __call__(self):
             session = AsyncMock()
-            
-            if self.execute_side_effect is None:
-                session.execute.return_value = None
-            else:
+            if self.execute_side_effect is not None:
                 session.execute.side_effect = self.execute_side_effect
-            
+            else:
+                session.execute.return_value = self.execute_return_value
             yield session
-            
-    fake_uow = FakeUnitOfWork()
     
-    return fake_uow
+    return FakeUnitOfWork()
 
 @pytest.fixture
 def override_infra(mock_redis, mock_uow):
