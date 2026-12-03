@@ -40,6 +40,9 @@ app = FastAPI(
     title="ERP API",
     version="0.1.0",
     docs_url="/docs" if enable_docs else None,
+    swagger_ui_parameters={
+        "persistAuthorization": True,
+    },
     redoc_url="/redoc" if enable_docs else None,
     openapi_url=f"{api_config.api_prefix}/openapi.json" if enable_docs else None,
     lifespan=lifespan
