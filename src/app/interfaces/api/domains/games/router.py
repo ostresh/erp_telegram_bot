@@ -1,0 +1,38 @@
+from typing import List
+
+from fastapi import APIRouter, Depends, HTTPException, status
+
+from app.core.utils.logger import setup_logger
+from app.core.db.unit_of_work import UnitOfWork
+from app.core.service.game import GameService
+from app.interfaces.api.config import api_config
+from app.interfaces.api.dependencies.auth import get_current_identity
+from app.interfaces.api.dependencies.db import get_uow
+ 
+from .schemas import GamesListResponse
+
+import logging
+setup_logger()
+logger = logging.getLogger(__name__)
+
+router = APIRouter(
+    tags=["games"],
+    dependencies=[Depends(get_current_identity)]
+    )
+
+
+@router.get(
+    "",
+    status_code=status.HTTP_200_OK,
+    response_model=List[GamesListResponse],
+    summary="Полный список игр"
+)
+async def games_list(
+    uow: UnitOfWork = Depends(get_uow)    
+) -> List[GamesListResponse]:
+    """Роутер, возвращаюший список игр"""
+    async with uow() as session:
+        service = GameService(session)
+        games = await service.get_all()
+        
+    return [GamesListResponse.model_validate(game, from_attributes=True) for game in games]
