@@ -1,7 +1,7 @@
 import pytest
 from httpx import AsyncClient
-from unittest.mock import AsyncMock, patch, MagicMock
-from sqlalchemy.exc import SQLAlchemyError
+from redis.exceptions import ConnectionError as RedisConnectionError
+from sqlalchemy.exc import OperationalError
 
 pytestmark = pytest.mark.usefixtures("override_infra")
 
@@ -48,7 +48,7 @@ async def test_ready_returns_503_when_postgres_unavailable(
     mock_redis,
 ):
     """Readiness возвращает 503 если PostgreSQL недоступен."""
-    mock_uow.execute_side_effect = SQLAlchemyError("Connection failed")
+    mock_uow.execute_side_effect = OperationalError(None, None, ConnectionRefusedError("PostgreSQL connection failed"))
     mock_redis.ping.return_value = True
     
     response = await client.get(READY, headers=auth_headers)
@@ -62,8 +62,8 @@ async def test_ready_returns_503_when_redis_unavailable(
     mock_uow,
     mock_redis,
 ):
-    """Readiness возвращает 503 если PostgreSQL недоступен."""
-    mock_redis.ping.side_effect = ConnectionError("Redis connection failed")
+    """Readiness возвращает 503 если Redis недоступен."""
+    mock_redis.ping.side_effect = RedisConnectionError("Redis connection failed")
     
     response = await client.get(READY, headers=auth_headers)
     
@@ -73,12 +73,10 @@ async def test_ready_returns_503_when_redis_unavailable(
 async def test_ready_does_not_leak_error_details(
     client: AsyncClient,
     auth_headers,
-    mock_uow,
-    mock_redis
+    mock_uow
 ):
     """Readiness не раскрывает детали ошибок"""
-    mock_uow.execute_side_effect = SQLAlchemyError("Connection failed")
-    mock_redis.ping.side_effect = ConnectionError("Redis connection failed")
+    mock_uow.execute_side_effect = ConnectionRefusedError("PostgreSQL connection failed")
     
     response = await client.get(READY, headers=auth_headers)
         

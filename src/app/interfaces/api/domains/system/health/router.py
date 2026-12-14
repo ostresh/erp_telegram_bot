@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status
-from redis import Redis
+from redis import Redis, RedisError
 from sqlalchemy import text
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
 
 from app.core.utils.logger import setup_logger
 from app.core.db.unit_of_work import UnitOfWork
@@ -46,24 +46,21 @@ async def ready(
     Readiness проба, готов ли процесс принимать трафик
     Защищна авторизацией
     """
-    async with uow() as session:
-        try:
+    try:
+        async with uow() as session:
             await session.execute(text("SELECT 1"))
-        except SQLAlchemyError as e:
-            logger.error("PostgreSQL readiness check failed: %s", e)
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="Service unavailable"
-            )
+    except OSError as e:
+        logger.error("PostgreSQL readiness check failed: %s", e)
+        raise OperationalError(None, None, e) from e
+    except SQLAlchemyError as e:
+        logger.error("PostgreSQL readiness check failed: %s", e)
+        raise
             
     try:
         await redis.ping()
-    except Exception as e:
+    except RedisError as e:
         logger.error("Redis readiness check failed: %s", e)
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Service unavailable",
-        )
+        raise
         
     return HealthResponse(status="ok")
 
