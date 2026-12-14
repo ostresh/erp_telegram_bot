@@ -7,6 +7,7 @@ from app.core.utils.logger import setup_logger
 from .dependencies.redis import close_redis_client, init_redis_client
 from .domains import ROUTERS
 from .middleware import MIDDLEWARES
+from .exceptions import register_exception_handlers
 
 from .config import api_config
 
@@ -50,6 +51,8 @@ app = FastAPI(
 
 for middleware_ in MIDDLEWARES:
     app.add_middleware(middleware_)
+
+register_exception_handlers(app)
 
 for config in ROUTERS:
     app.include_router(
