@@ -1,7 +1,11 @@
+from asyncpg.exceptions import UniqueViolationError
+from sqlalchemy import Column, UniqueConstraint, inspect
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.exc import IntegrityError
 from typing import Any, TypeVar, Generic, Optional, List
 from app.core.db.models import Base
 from app.core.db.repository.base import BaseRepository
+from app.core.exceptions.db import UniqueAlreadyExists
 import logging
 
 logger = logging.getLogger(__name__)
@@ -25,6 +29,32 @@ class BaseService(Generic[ModelType, RepoType]):
         self.session: AsyncSession = session
         self.repo: RepoType = repository
         self.model_name: str = repository.model.__name__
+    
+    def _get_unique_field(self, violation: UniqueViolationError) -> Optional[str]:
+        """Возвращает атрибут модели по имени уникального значения"""
+        mapper = inspect(self.repo.model)
+        table = mapper.local_table
+        name = violation.constraint_name
+        
+        if not name or violation.table_name != table.name:
+            return None
+        
+        for index in table.indexes:
+            if index.unique and index.name == name and len(index.expressions) == 1:
+                column = index.expressions[0]
+                if isinstance(column, Column):
+                    return mapper.get_property_by_column(column).key
+                
+        for constraint in table.constraints:
+            if (
+                isinstance(constraint, UniqueConstraint)
+                and constraint.name == name
+                and len(constraint.columns) == 1
+            ):
+                column = next(iter(constraint.columns))
+                return mapper.get_property_by_column(column).key
+            
+        return None
     
     """
     CREATE
@@ -50,6 +80,17 @@ class BaseService(Generic[ModelType, RepoType]):
             created_item = await self.repo.create(item)
             logger.info(f"{self.model_name} created successfully")
             return created_item
+        except IntegrityError as exc:
+            violation = exc.orig.__cause__
+            
+            if isinstance(violation, UniqueViolationError):
+                field = self._get_unique_field(violation)
+                if field is not None:
+                    raise UniqueAlreadyExists(
+                        self.model_name, field, getattr(item, field)
+                    ) from exc
+            
+            raise
         except Exception as e:
             logger.exception(f"Error creating {self.model_name}: {e}")
             raise
