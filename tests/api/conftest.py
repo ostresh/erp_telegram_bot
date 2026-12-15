@@ -1,4 +1,5 @@
 import os
+from collections import deque
 from unittest.mock import AsyncMock
 
 # Наша конфигурация безопасности (api_config) создаётся в момент импорта
@@ -15,6 +16,8 @@ os.environ.pop("API_TOKEN_SHA256", None)
 from httpx import ASGITransport, AsyncClient
 import pytest
 import pytest_asyncio
+from sqlalchemy import inspect
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.interfaces.api.dependencies.redis import get_redis
 from app.interfaces.api.dependencies.db import get_uow
@@ -61,16 +64,34 @@ def mock_uow():
     Поддерживает:
     - execute_side_effect: для симуляции ошибок БД
     - execute_return_value: для возврата успешных данных (SELECT)
+    - queue_flush(*saved_objects): задаёт объекты для следующего flush()
+    - queue_flush_error(error): задаёт исключение для следующего flush()
     
     Использование:
     
-    def test_success(client, mock_uow):
+    async def test_success(client, auth_headers, mock_uow):
         mock_uow.execute_return_value = fake_result
-        response = await client.get("/games")
+        response = await client.get("/api/v1/games", headers=auth_headers)
     
-    def test_error(client, mock_uow):
+    async def test_error(client, auth_headers, mock_uow):
         mock_uow.execute_side_effect = SQLAlchemyError("fail")
-        response = await client.get("/games")
+        response = await client.get("/api/v1/games", headers=auth_headers)
+
+    async def test_create(client, auth_headers, mock_uow):
+        from types import SimpleNamespace
+
+        mock_uow.queue_flush(SimpleNamespace(id=1))
+        response = await client.post(
+            "/api/v1/games", headers=auth_headers, json={"name": "[PS5] (НОВЫЙ) Test"}
+        )
+        assert response.status_code == 201
+
+    async def test_create_error(client, auth_headers, mock_uow):
+        mock_uow.queue_flush_error(SQLAlchemyError("flush failed"))
+        response = await client.post(
+            "/api/v1/games", headers=auth_headers, json={"name": "[PS5] (НОВЫЙ) Test"}
+        )
+        assert response.status_code == 500
     """
     from contextlib import asynccontextmanager
     
@@ -78,10 +99,44 @@ def mock_uow():
         def __init__(self):
             self.execute_side_effect = None
             self.execute_return_value = None
-            
+            self.flush_results = deque()
+
+        def queue_flush(self, *saved_objects: object) -> None:
+            """Задаёт сохранённые объекты в порядке их добавления в сессию."""
+            self.flush_results.append(saved_objects)
+
+        def queue_flush_error(self, error: Exception) -> None:
+            """Задаёт исключение для следующего вызова flush()."""
+            self.flush_results.append(error)
+
         @asynccontextmanager
         async def __call__(self):
-            session = AsyncMock()
+            session = AsyncMock(spec=AsyncSession)
+            pending = []
+
+            def flush() -> None:
+                if self.flush_results:
+                    saved_objects = self.flush_results.popleft()
+                    if isinstance(saved_objects, Exception):
+                        raise saved_objects
+
+                    assert len(pending) == len(saved_objects), (
+                        f"flush(): ожидалось объектов {len(saved_objects)}, "
+                        f"получено {len(pending)}"
+                    )
+
+                    for item, saved in zip(pending, saved_objects, strict=True):
+                        state = inspect(item)
+                        saved_values = vars(saved)
+                        for field in state.mapper.column_attrs.keys():
+                            if field in saved_values and field not in state.dict:
+                                setattr(item, field, saved_values[field])
+
+                pending.clear()
+
+            session.add.side_effect = pending.append
+            session.add_all.side_effect = pending.extend
+            session.flush.side_effect = flush
             if self.execute_side_effect is not None:
                 session.execute.side_effect = self.execute_side_effect
             else:
