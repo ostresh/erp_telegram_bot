@@ -2,7 +2,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from app.core.exceptions.valitaion import InputFormatError
 
-class GamesListResponse(BaseModel):
+class GameResponse(BaseModel):
     """
     Ответ для списка игр
     
