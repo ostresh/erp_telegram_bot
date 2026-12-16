@@ -46,7 +46,7 @@ async def test_invalid_input_format_returns_422(
     response = await client.post(ENDPOINT, headers=auth_headers, json=body)
     
     assert response.status_code == 422
-    assert response.json() == {"detail" : "Invalid name, example: [PS5] (НОВЫЙ) Game"}
+    assert response.json() == {"detail" : "Invalid format for: 'test'"}
 
 async def test_null_character_in_name_returns_422(
     client: AsyncClient,
@@ -58,7 +58,7 @@ async def test_null_character_in_name_returns_422(
     response = await client.post(ENDPOINT, headers=auth_headers, json=body)
 
     assert response.status_code == 422
-    assert response.json() == {"detail" : "Game name must not contain a null character"}
+    assert response.json() == {"detail" : "String must not contain a null character"}
    
    
 async def test_game_already_exists_returns_409(

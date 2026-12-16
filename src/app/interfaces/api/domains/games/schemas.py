@@ -1,6 +1,6 @@
 from pydantic import BaseModel, Field, field_validator
 
-from app.core.exceptions.valitaion import InputFormatError
+from app.core.exceptions.valitaion import InputFormatError, NullCharacterError
 
 class GameResponse(BaseModel):
     """
@@ -33,7 +33,7 @@ class GameCreate(BaseModel):
     def validate_name(cls, name: str) -> str:
         """Проверяет префикс и наличие названия после него."""
         if "\x00" in name:
-            raise InputFormatError("Game name must not contain a null character")
+            raise NullCharacterError()
         
         GAME_NAME_PREFIXES = (
             "[PS4] (Б/У) ",
@@ -48,6 +48,4 @@ class GameCreate(BaseModel):
                 if title:
                     return f"{prefix}{title}"
 
-        raise InputFormatError("Invalid name, example: [PS5] (НОВЫЙ) Game")
-    
-    
+        raise InputFormatError(name)
