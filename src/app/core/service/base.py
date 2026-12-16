@@ -5,7 +5,7 @@ from sqlalchemy.exc import IntegrityError
 from typing import Any, TypeVar, Generic, Optional, List
 from app.core.db.models import Base
 from app.core.db.repository.base import BaseRepository
-from app.core.exceptions.db import UniqueAlreadyExists
+from app.core.exceptions.db import UniqueAlreadyExists, UniqueAlreadyExistsMany
 import logging
 
 logger = logging.getLogger(__name__)
@@ -112,9 +112,25 @@ class BaseService(Generic[ModelType, RepoType]):
         logger.info(f'Creating many {self.model_name}')
         
         try:
-            created_items = await self.repo.create_many(items)
-            logger.info(f"{len(items)} {self.model_name} records created")
+            async with self.session.begin_nested():
+                created_items = await self.repo.create_many(items)
+                
+            logger.info(f"{len(items)} {self.model_name} created successfully")
             return created_items
+        except IntegrityError as exc:
+            violation = exc.orig.__cause__
+            if isinstance(violation, UniqueViolationError):
+                field = self._get_unique_field(violation)
+                if field is not None:
+                    values = [getattr(item, field) for item in items]
+                    existing_items = await self.repo._get_by_field_values(field, values)
+                    raise UniqueAlreadyExistsMany(
+                        self.model_name,
+                        field,
+                        [getattr(item, field) for item in existing_items],
+                    ) from exc
+                    
+            raise
         except Exception as e:
             logger.exception(f"Error creating multiple {self.model_name}: {e}")
             raise

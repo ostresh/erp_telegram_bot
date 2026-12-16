@@ -1,3 +1,5 @@
+from typing import List
+
 from pydantic import BaseModel, Field, field_validator
 
 from app.core.exceptions.valitaion import InputFormatError, NullCharacterError
@@ -49,3 +51,23 @@ class GameCreate(BaseModel):
                     return f"{prefix}{title}"
 
         raise InputFormatError(name)
+
+
+class ErrorResponse(BaseModel):
+    """Сообщение об ошибке API."""
+
+    detail: str
+
+
+class ValidationIssue(BaseModel):
+    """Стандартная ошибка валидации FastAPI."""
+
+    loc: List[str | int]
+    msg: str
+    type: str
+
+
+class BatchValidationErrorResponse(BaseModel):
+    """Сообщение или список ошибок валидации пакета."""
+
+    detail: str | List[ValidationIssue]

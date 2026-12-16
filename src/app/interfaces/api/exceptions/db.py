@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import RedisError
 from sqlalchemy.exc import OperationalError, SQLAlchemyError, TimeoutError
-from app.core.exceptions.db import UniqueAlreadyExists
+from app.core.exceptions.db import UniqueAlreadyExists, UniqueAlreadyExistsMany
 
 from .schemas import ExceptionHandler
 
@@ -46,5 +46,6 @@ DB_EXCEPTIONS: List[ExceptionHandler] = [
     ExceptionHandler(exc=RedisConnectionError, handler=handle_database_unavailable),
     ExceptionHandler(exc=SQLAlchemyError, handler=handle_database_error),
     ExceptionHandler(exc=RedisError, handler=handle_database_error),
-    ExceptionHandler(exc=UniqueAlreadyExists, handler=handle_already_exists)
+    ExceptionHandler(exc=UniqueAlreadyExists, handler=handle_already_exists),
+    ExceptionHandler(exc=UniqueAlreadyExistsMany, handler=handle_already_exists)
 ]

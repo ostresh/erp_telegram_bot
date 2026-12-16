@@ -6,11 +6,12 @@ from app.core.db.models import Game
 from app.core.utils.logger import setup_logger
 from app.core.db.unit_of_work import UnitOfWork
 from app.core.service.game import GameService
+from app.interfaces.api.common.schemas.body import NonEmptyBodyList
 from app.interfaces.api.config import api_config
 from app.interfaces.api.dependencies.auth import get_current_identity
 from app.interfaces.api.dependencies.db import get_uow
  
-from .schemas import GameResponse, GameCreate
+from .schemas import BatchValidationErrorResponse, ErrorResponse, GameResponse, GameCreate
 
 import logging
 setup_logger()
@@ -74,4 +75,32 @@ async def add_game(
         new_game = await GameService(session).create(Game(name=data.name))
     
     return GameResponse.model_validate(new_game, from_attributes=True)
+
+@router.post(
+    "/batch",
+    status_code=status.HTTP_201_CREATED,
+    response_model=List[GameResponse],
+    summary="Создание нескольких игр",
+    responses={
+        status.HTTP_409_CONFLICT: {
+            "model": ErrorResponse,
+            "description": "Конфликт уникальности названий игр",
+        },
+        status.HTTP_422_UNPROCESSABLE_CONTENT: {
+            "model": BatchValidationErrorResponse,
+            "description": "Ошибка валидации пакета",
+        },
+    },
+)
+async def add_many_games(
+    data: NonEmptyBodyList[GameCreate],
+    uow: UnitOfWork = Depends(get_uow),
+):
+    """Роутер, добавляющий несколько игр в список"""
+    async with uow() as session:
+        new_games = await GameService(session).create_many(
+            [Game(name=item.name) for item in data]
+        )
+        
+    return [GameResponse.model_validate(game, from_attributes=True) for game in new_games]
         

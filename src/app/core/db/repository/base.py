@@ -1,6 +1,6 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, update, delete
-from typing import Any, TypeVar, Generic, Type, Optional, List
+from typing import Any, Sequence, TypeVar, Generic, Type, Optional, List
 
 from app.core.db.models import Base
 
@@ -16,6 +16,20 @@ class BaseRepository(Generic[ModelType]):
     def __init__(self, session: AsyncSession, model: Type[ModelType]) -> None:
         self.session: AsyncSession = session
         self.model: Type[ModelType] = model
+    
+    async def _get_by_field_values(
+        self,
+        field: str,
+        values: Sequence[Any]
+    ) -> List[ModelType]:
+        """Возвращает записи с указанными значениями поля"""
+        column = getattr(self.model, field)
+        stmt = (
+            select(self.model)
+            .where(column.in_(values))
+        )
+        result = await self.session.execute(stmt)
+        return result.scalars().all()
     
     """
     CREATE
