@@ -160,7 +160,7 @@ class GameService(BaseService[Game, GameRepository]):
             logger.exception("Error getting game by name")
             raise
 
-    async def get_by_names(self, game_names: list[str]) -> List[Game]:
+    async def get_by_names(self, game_names: list[str], for_update: bool = False) -> List[Game]:
         """Получает игры по списку точных названий.
 
         Args:
@@ -170,7 +170,7 @@ class GameService(BaseService[Game, GameRepository]):
             List[Game]: найденные игры.
         """
         try:
-            return await self.repo.get_by_names(game_names)
+            return await self.repo.get_by_names(game_names, for_update)
         except Exception:
             logger.exception("Error getting games by names")
             raise

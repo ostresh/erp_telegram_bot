@@ -134,7 +134,7 @@ class GameRepository(BaseRepository[Game]):
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none()
 
-    async def get_by_names(self, game_names: list[str]) -> List[Game]:
+    async def get_by_names(self, game_names: list[str], for_update: bool = False) -> List[Game]:
         """Получает игры по списку точных названий.
 
         Args:
@@ -150,6 +150,9 @@ class GameRepository(BaseRepository[Game]):
             .where(Game.name.in_(game_names))
         )
 
+        if for_update:
+            stmt = stmt.order_by(Game.id).with_for_update()
+        
         result = await self.session.execute(stmt)
         return result.scalars().all()
 
