@@ -1,10 +1,12 @@
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, update, delete
-from typing import Any, Sequence, TypeVar, Generic, Type, Optional, List
+from sqlalchemy import case, inspect, literal, select, update, delete
+from typing import Any, Dict, Sequence, TypeVar, Generic, Type, Optional, List
 
 from app.core.db.models import Base
 
 import logging
+
+from app.core.dto.update import PreparedUpdateManyDTO
 
 logger = logging.getLogger(__name__)
 
@@ -195,6 +197,45 @@ class BaseRepository(Generic[ModelType]):
         except Exception as e:
             logger.exception(f"Error updating {self.model.__name__}: {e}")
             raise
+    
+    async def update_many(
+        self,
+        updates: PreparedUpdateManyDTO
+    ) -> Dict[int, ModelType]:
+        """
+        Выполняет массовое обновление одним оператором UPDATE.
+
+        Args:
+            updates: Проверенные ID записей и значения по колонкам.
+
+        Returns:
+            Модели, полученные из RETURNING, по ID.
+        """
+        
+        columns = inspect(self.model).columns
+        assignments = {}
+        
+        for field in updates.fields:
+            column = columns[field.name]
+            assignments[column] = case(
+                {
+                    item_id: literal(value, type_=column.type)
+                    for item_id, value in field.values_by_id.items()
+                },
+                value=self.model.id,
+                else_=column
+            )
+            
+        stmt = (
+            update(self.model)
+            .where(self.model.id.in_(updates.item_ids))
+            .values(assignments)
+            .returning(self.model)
+            .execution_options(synchronize_session=False, populate_existing=True)
+        )
+        
+        result = await self.session.execute(stmt)
+        return {item.id: item for item in result.scalars()}
     
     """
     DELETE

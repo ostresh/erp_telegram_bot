@@ -2,9 +2,10 @@ from asyncpg.exceptions import UniqueViolationError
 from sqlalchemy import Column, UniqueConstraint, inspect
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.exc import IntegrityError
-from typing import Any, TypeVar, Generic, Optional, List
+from typing import Any, Dict, TypeVar, Generic, Optional, List
 from app.core.db.models import Base
 from app.core.db.repository.base import BaseRepository
+from app.core.dto.update import PreparedUpdateManyDTO, UpdateFieldDTO, UpdateManyDTO
 from app.core.exceptions.db import UniqueAlreadyExists, UniqueAlreadyExistsMany
 import logging
 
@@ -207,6 +208,18 @@ class BaseService(Generic[ModelType, RepoType]):
 
         Raises:
             Exception: При ошибке обновления.
+            
+        Пример вызова:
+        updated = await record_service.update_many(
+            UpdateManyDTO(items=[
+                ItemUpdateDTO(item_id=10, changes=[
+                    FieldChangeDTO(name="price_selling", value=2500),
+                ]),
+                ItemUpdateDTO(item_id=11, changes=[
+                    FieldChangeDTO(name="comment", value=None),
+                ]),
+            ])
+        )
         """
         
         logger.info(f"Updating {self.model_name} with id={item_id}")
@@ -222,6 +235,82 @@ class BaseService(Generic[ModelType, RepoType]):
             logger.exception(f"Error updating {self.model_name} with id={item_id}: {e}")
             raise
     
+    async def update_many(self, updates: UpdateManyDTO) -> Dict[int, ModelType]:
+        """
+        Проверяет и применяет изменения к нескольким записям.
+
+        Args:
+            updates (UpdateManyDTO): Записи и поля, которые нужно обновить.
+
+        Returns:
+            Обновлённые модели по ID. Пустые изменения и отсутствующие
+            записи пропускаются.
+
+        Raises:
+            ValueError: ID или поле повторяется, поле неизвестно,
+                является связью или входит в первичный ключ.
+            UniqueAlreadyExistsMany: Нарушена уникальность поля модели.
+        """
+        
+        columns = inspect(self.repo.model).columns
+        seen_item_ids = set()
+        item_ids: List[int] = []
+        values_by_field: Dict[str, Dict[int, Any]] = {}
+        
+        for item in updates.items:
+            if item.item_id in seen_item_ids:
+                raise ValueError(f"ID {item.item_id} указан несколько раз")
+            seen_item_ids.add(item.item_id)
+            
+            if not item.changes:
+                continue
+            
+            item_ids.append(item.item_id)
+            
+            for change in item.changes:
+                column = columns.get(change.name)
+                if column is None or column.primary_key:
+                    raise ValueError(
+                        f"Поле {change.name!r} недоступно для обновления"
+                    )
+                    
+                values_by_id = values_by_field.setdefault(change.name, {})
+                if item.item_id in values_by_id:
+                    raise ValueError(
+                        f"Поле {change.name!r} для ID {item.item_id} "
+                        "указано несколько раз"
+                    )
+                    
+                values_by_id[item.item_id] = change.value
+                
+        if not item_ids:
+            return {}
+        
+        prepared = PreparedUpdateManyDTO(
+            item_ids=item_ids,
+            fields=[
+                UpdateFieldDTO(name=name, values_by_id=values_by_id)
+                for name, values_by_id in values_by_field.items()
+            ]
+        )
+        
+        try:
+            return await self.repo.update_many(prepared)
+        except IntegrityError as exc:
+            violation = exc.orig.__cause__
+            if isinstance(violation, UniqueViolationError):
+                field = self._get_unique_field(violation)
+                if field is not None:
+                    values = values_by_field.get(field, {})
+                    conflict_values = list(values.values()) if len(values) == 1 else []
+                    raise UniqueAlreadyExistsMany(
+                        self.model_name, field, conflict_values
+                    ) from exc
+            raise
+        except Exception:
+            logger.exception(f"Error updating multiple {self.model_name} records")
+            raise
+            
     """
     DELETE
     """
